@@ -27,7 +27,12 @@ notarized.
 - A **current** Ross-Tech interface: **HEX-NET** (USB + WiFi, tested) or
   **HEX-V2** (USB). Older FTDI-based interfaces (HEX-USB+CAN, KII-USB,
   Micro-CAN, serial cables) are **not supported** — they need a Windows
-  kernel driver that cannot run under Wine.
+  kernel driver that cannot run under Wine. If you own a HEX-USB+CAN,
+  see the community bridge by @bielocko in
+  [issue #7](https://github.com/citi94/diagbridge/issues/7): it runs
+  alongside DiagBridge and has passed VCDS's port test and connected to a
+  car. It is not part of DiagBridge and I can't test it (I don't own a
+  legacy interface), so questions about it belong in that issue.
 - Optional: Rosetta 2, only for the small Intel-only helper tools
   (Long Coding helper, interface config). VCDS itself runs fully native.
   If the Long Coding Helper does nothing, Rosetta is missing — upgrading
