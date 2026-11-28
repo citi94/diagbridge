@@ -90,11 +90,12 @@ notify() { osascript -e "display notification \"$1\" with title \"$APP_NAME\"" 2
 # services.exe left pegging a core for days after its wineserver died (seen
 # 2026-07-08: three dev-build sessions, one in a segv storm for six days).
 prefix_session_pids() {
-    local p pids=()
+    local p maps pids=()
     for p in $(ps -Ao pid=,command= 2>/dev/null | awk '/\.exe/{print $1}'); do
         [[ "$p" == "$$" ]] && continue
-        lsof -p "$p" 2>/dev/null | grep -qF "$APP_NAME.app/Contents/Resources/wine/" \
-            && pids+=$p
+        # Captured rather than piped to `grep -q`: see installer_complete.
+        maps=$(lsof -p "$p" 2>/dev/null) || true
+        [[ "$maps" == *"$APP_NAME.app/Contents/Resources/wine/"* ]] && pids+=$p
     done
     print -r -- ${pids}
 }
@@ -149,10 +150,18 @@ extract_installer() {
 # A whole, intact Ross-Tech installer with an ARM build inside -- checked
 # before anything is torn down. `7zz t` decompresses every entry, so a
 # truncated download fails here rather than half-way through an update.
+#
+# The listing is captured, not piped into `grep -q`: grep quits at the first
+# match, 7zz dies of SIGPIPE writing the other 20,000 entries, and under
+# `pipefail` that made this function reject every GOOD installer -- so the
+# in-app update always ended in "the download was incomplete" (0.2.3-0.2.5,
+# found 2026-11-28).
 installer_complete() {
+    local listing
     [[ -s "$1" ]] || return 1
     "$RES/extractor/7zz" t "$1" >/dev/null 2>&1 || return 1
-    "$RES/extractor/7zz" l -slt "$1" 2>/dev/null | grep -qx 'Path = VCDS-ARM.exe'
+    listing=$("$RES/extractor/7zz" l -slt "$1" 2>/dev/null) || return 1
+    [[ $'\n'"$listing"$'\n' == *$'\nPath = VCDS-ARM.exe\n'* ]]
 }
 
 choose_installer() {

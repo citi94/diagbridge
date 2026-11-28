@@ -41,6 +41,7 @@ ieframe.dll
 iertutil.dll
 iexplore.exe
 imaadp32.acm
+imagehlp.dll
 imm32.dll
 iphlpapi.dll
 jscript.dll
@@ -98,6 +99,7 @@ oleaut32.dll
 oledlg.dll
 plugplay.exe
 propsys.dll
+psapi.dll
 qcap.dll
 qedit.dll
 quartz.dll
@@ -155,6 +157,7 @@ winmm.dll
 winprint.dll
 winspool.drv
 wintrust.dll
+wldap32.dll
 wmadmod.dll
 wmvdecod.dll
 wow64.dll

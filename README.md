@@ -65,6 +65,11 @@ interface is discovered and even talks to VCDS, which then reports it not
 found). Release 26.3 and Beta 26.7.2 are fine — update VCDS. As on
 Windows, stay on the Release channel unless you have a reason to run betas.
 
+**"The downloaded VCDS update was incomplete"?** DiagBridge 0.2.3–0.2.5
+wrongly rejected every in-app VCDS update with this message (nothing is
+harmed — VCDS just stays on its current version). Update DiagBridge to
+0.2.6 or later, then check for updates in VCDS again.
+
 **"VCDS was unable to reach the update server (error code: -4)"?** This
 comes and goes on Ross-Tech's side (the same happens on Windows); try again
 a little later.
