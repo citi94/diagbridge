@@ -335,6 +335,27 @@ map_output_dirs() {
     done
 }
 
+# VCDS-ARM starts its graph windows by plain name (VCScope.exe, TDIGraph.exe),
+# and unpacking the installer leaves the 32-bit builds under those names with
+# the ARM ones beside them as *-ARM.exe. The 32-bit VC-Scope (2019) predates
+# the live-data hand-off current VCDS uses: MB-PIPE.TXT holds a bare count
+# ("3"), it looks for a comma, finds none and overruns its buffer -- "Graph"
+# crashed on every car (issue #8; confirmed on an Audi 2026-12-10, where the
+# ARM build under the plain name drew the live graph). So put the ARM builds
+# under the plain names, keeping the originals as *.x86-orig. Idempotent, run
+# every launch and after each VCDS update.
+use_arm_graph_tools() {
+    local t
+    [[ -d "$VCDS_DIR" ]] || return 0
+    for t in VCScope TDIGraph; do
+        [[ -f "$VCDS_DIR/$t-ARM.exe" && -f "$VCDS_DIR/$t.exe" ]] || continue
+        cmp -s "$VCDS_DIR/$t-ARM.exe" "$VCDS_DIR/$t.exe" && continue
+        cp -pf "$VCDS_DIR/$t.exe" "$VCDS_DIR/$t.exe.x86-orig" \
+            && cp -pf "$VCDS_DIR/$t-ARM.exe" "$VCDS_DIR/$t.exe" \
+            || print -ru2 -- "use_arm_graph_tools: could not replace $t.exe"
+    done
+}
+
 # Single instance vs stale session. prefix_session_pids finds every DiagBridge
 # wine process on this prefix, across builds (wine rewrites argv, so pgrep on
 # the command line is NOT reliable). Two cases:
@@ -463,6 +484,7 @@ if [[ "$(cat "$SUPPORT/installed-build" 2>/dev/null || true)" != "$BUNDLE_BUILD"
 fi
 
 map_output_dirs
+use_arm_graph_tools
 
 # Run VCDS. The chain from app to interface to car can glitch (interference,
 # dropped packets), and VCDS may hang or crash then -- it does on bare-metal
@@ -531,6 +553,7 @@ while :; do
                 stray_beta="$WINEPREFIX/drive_c/Ross-Tech/VCDS-Beta"
                 [[ -d "$stray_beta" && "$stray_beta" -nt "$LOCKFILE" ]] && rm -rf "$stray_beta"
                 map_output_dirs
+                use_arm_graph_tools
                 updated=1
             fi
         fi

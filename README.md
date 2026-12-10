@@ -75,6 +75,10 @@ wrongly rejected every in-app VCDS update with this message (nothing is
 harmed — VCDS just stays on its current version). Update DiagBridge to
 0.2.6 or later, then check for updates in VCDS again.
 
+**Graph crashes ("VCScope.exe has encountered a serious problem")?** Fixed
+in DiagBridge 0.2.7: VCDS was starting an outdated 32-bit build of its
+graph window. Update DiagBridge and press Graph again.
+
 **"VCDS was unable to reach the update server (error code: -4)"?** This
 comes and goes on Ross-Tech's side (the same happens on Windows); try again
 a little later.
