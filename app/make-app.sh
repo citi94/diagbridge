@@ -202,6 +202,27 @@ echo "==> Extractor, seeds, licenses"
 if [[ -x /opt/homebrew/bin/7zz ]]; then cp /opt/homebrew/bin/7zz "$C/Resources/extractor/7zz"
 else cp /opt/homebrew/bin/7z "$C/Resources/extractor/7zz"; fi
 cp "$HERE/prefix-seed.reg" "$C/Resources/seed/prefix.reg"
+
+# Legacy interface bridge (experimental, opt-in; see bridge/README.md):
+# hexcand is native and talks to the FTDI chip through libusb, RTUS64.dll is
+# the x86-64 stand-in for Ross-Tech's D2XX library that VCDS.EXE loads.
+# libusb is linked statically so hexcand has no dylib to find (LGPL: the
+# bridge source is in this repository, so it can be relinked).
+echo "==> Legacy interface bridge (hexcand + RTUS64.dll)"
+BRIDGE="$HERE/bridge"
+LIBUSB_KEG=/opt/homebrew/opt/libusb
+mkdir -p "$C/Resources/legacy"
+cc -O2 -Wall -I"$LIBUSB_KEG/include/libusb-1.0" -o "$C/Resources/legacy/hexcand" \
+    "$BRIDGE/hexcand.c" "$LIBUSB_KEG/lib/libusb-1.0.a" \
+    -framework IOKit -framework CoreFoundation -framework Security -lpthread
+BRIDGE_TMP=$(mktemp -d)
+cc -I"$LIBUSB_KEG/include/libusb-1.0" -Wno-unused-function -o "$BRIDGE_TMP/test" "$BRIDGE/test.c" \
+    "$LIBUSB_KEG/lib/libusb-1.0.a" -framework IOKit -framework CoreFoundation -framework Security
+"$BRIDGE_TMP/test" >/dev/null
+{ echo "LIBRARY RTUS64.dll"; echo "EXPORTS"; sed 's/^/  /' "$BRIDGE/exports.txt"; } >"$BRIDGE_TMP/rtus64.def"
+x86_64-w64-mingw32-gcc -O2 -Wall -Wno-cast-function-type -shared -static-libgcc \
+    -o "$C/Resources/legacy/RTUS64.dll" "$BRIDGE/rtus64.c" "$BRIDGE_TMP/rtus64.def" -lws2_32
+rm -rf "$BRIDGE_TMP"
 cp "$HERE/AppIcon.icns" "$C/Resources/AppIcon.icns"
 # Full third-party licence texts + component manifest (licenses-dist/ is
 # assembled from the exact kegs/sources the bundle is built against --
@@ -277,6 +298,7 @@ find "$C/Resources/libs" "$C/Resources/wine" -type f \( -name '*.dylib' -o -name
     "${SIGN[@]}" "$f" 2>/dev/null
 done
 "${SIGN[@]}" "$C/Resources/extractor/7zz"
+"${SIGN[@]}" "$C/Resources/legacy/hexcand"
 "${SIGN[@]}" "$C/MacOS/$APP_NAME"
 
 echo "==> APFS transparent compression (decmpfs, ~4:1 on Wine binaries)"

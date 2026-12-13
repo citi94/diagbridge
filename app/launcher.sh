@@ -62,7 +62,9 @@ if [[ -n "$lock_pid" ]] && ps -o command= -p "$lock_pid" 2>/dev/null | grep -qF 
     exit 0
 fi
 print -r -- $$ >"$LOCKFILE"
-trap 'rm -f "$LOCKFILE"' EXIT
+hexcand_pid=""
+trap 'rm -f "$LOCKFILE"; [[ -n "$hexcand_pid" ]] && kill $hexcand_pid 2>/dev/null' EXIT
+trap 'exit 143' TERM INT HUP    # so the EXIT trap also runs when we are killed
 
 # Session logs: rotate the last 5 (crash backtraces from winedbg land here,
 # so one bad launch must not be wiped by the next).
@@ -176,11 +178,28 @@ EOF
 # what carries over; the Logs/Scans/Debug symlinks are re-created by
 # map_output_dirs afterwards.
 reinstall() {
-    local installer
-    osascript -e "display dialog \"Update VCDS from a new Ross-Tech installer?\n\nYour settings and activation are kept.\" buttons {\"Cancel\", \"Choose Installer…\"} default button 2 with title \"$APP_NAME\"" >/dev/null 2>&1 || return 0
+    local installer ans
+    ans=$(osascript -e "display dialog \"Update VCDS from a new Ross-Tech installer, or change the interface type?\n\nYour settings and activation are kept.\" buttons {\"Cancel\", \"Interface…\", \"Choose Installer…\"} default button 3 cancel button 1 with title \"$APP_NAME\"" -e 'button returned of result' 2>/dev/null) || return 0
+    if [[ "$ans" == Interface* ]]; then
+        choose_interface
+        return 0
+    fi
     installer=$(choose_installer) || return 0   # user cancelled
     installer="${installer%$'\n'}"
     apply_update "$installer"
+}
+
+# Which kind of interface: current HID ones (HEX-NET, HEX-V2 -- the default,
+# native VCDS-ARM) or a legacy FTDI one (HEX-USB+CAN) through the bridge.
+# The choice is a flag file so it survives app updates and VCDS reinstalls.
+choose_interface() {
+    local ans cur="HEX-NET / HEX-V2"
+    [[ -f "$SUPPORT/legacy-interface" ]] && cur="Legacy HEX-USB+CAN"
+    ans=$(osascript -e "display dialog \"Which Ross-Tech interface do you use?\n\nCurrent setting: $cur\n\nLegacy mode is EXPERIMENTAL. It is for genuine FTDI-based interfaces (HEX-USB+CAN), runs the Intel build of VCDS through Rosetta 2, and has had little testing -- coding and adaptations in particular. If you have a HEX-NET or HEX-V2, do not use it.\" buttons {\"Cancel\", \"Legacy HEX-USB+CAN\", \"HEX-NET / HEX-V2\"} default button 3 cancel button 1 with title \"$APP_NAME\"" -e 'button returned of result' 2>/dev/null) || return 0
+    case "$ans" in
+        Legacy*)  : >"$SUPPORT/legacy-interface"; print -ru2 -- "interface: legacy mode chosen" ;;
+        HEX-NET*) rm -f "$SUPPORT/legacy-interface"; print -ru2 -- "interface: standard mode chosen" ;;
+    esac
 }
 
 # Unpack a Ross-Tech installer over the current install. Used by the
@@ -356,6 +375,67 @@ use_arm_graph_tools() {
     done
 }
 
+# Legacy interface mode (experimental, opt-in via choose_interface; bridge
+# by @bielocko, see bridge/README.md in the source). VCDS-ARM only looks for
+# HID interfaces, so an FTDI-based HEX-USB+CAN needs the Intel build of VCDS
+# with Ross-Tech's RTUS64.dll (FTDI's D2XX library, useless without its
+# Windows kernel driver) replaced by a stand-in that forwards to hexcand, a
+# native helper speaking to the interface through libusb.
+#  - VCDS-64.exe exits at once (rc 1) under that name and runs as VCDS.EXE
+#    (26.9.0, checked 2026-12-13), so the mode runs a copy under that name.
+#  - Ross-Tech's DLL is kept as RTUS64.dll.rosstech and put back when the
+#    mode is switched off. VCDS-ARM never loads either.
+# Sets LEGACY and VCDS_EXE. Idempotent; run every launch and after each VCDS
+# update (which unpacks a fresh tree). Any missing piece falls back to the
+# standard mode with a message -- never a dead launch.
+LEGACY=0
+VCDS_EXE=VCDS-ARM.exe
+apply_interface_mode() {
+    local ours="$RES/legacy/RTUS64.dll" dll="$VCDS_DIR/RTUS64.dll" why=""
+    LEGACY=0 VCDS_EXE=VCDS-ARM.exe
+    [[ -d "$VCDS_DIR" ]] || return 0
+    if [[ -f "$SUPPORT/legacy-interface" ]]; then
+        if [[ ! -x "$RES/legacy/hexcand" || ! -f "$ours" ]]; then
+            why="this build of $APP_NAME does not include the legacy bridge"
+        elif [[ ! -f "$VCDS_DIR/VCDS-64.exe" || ! -f "$dll" ]]; then
+            why="this VCDS version does not include the files it needs"
+        elif [[ -z "${WINEHYBRIDX86:-}" ]] || ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            why="Rosetta 2 is not installed"
+        else
+            cmp -s "$VCDS_DIR/VCDS-64.exe" "$VCDS_DIR/VCDS.EXE" \
+                || cp -pf "$VCDS_DIR/VCDS-64.exe" "$VCDS_DIR/VCDS.EXE" || true
+            if ! cmp -s "$ours" "$dll"; then
+                cp -pf "$dll" "$dll.rosstech" && cp -f "$ours" "$dll" || true
+            fi
+            if cmp -s "$ours" "$dll" && cmp -s "$VCDS_DIR/VCDS-64.exe" "$VCDS_DIR/VCDS.EXE"; then
+                LEGACY=1 VCDS_EXE=VCDS.EXE
+            else
+                why="its files could not be put in place"
+            fi
+        fi
+        if (( ! LEGACY )); then
+            print -ru2 -- "legacy interface mode unavailable: $why"
+            osascript -e "display dialog \"Legacy interface mode cannot start: $why.\n\nVCDS will open in the standard mode (HEX-NET / HEX-V2).\" buttons {\"OK\"} default button 1 with title \"$APP_NAME\" giving up after 30" >/dev/null 2>&1 || true
+        fi
+    fi
+    if (( ! LEGACY )); then
+        # Standard mode: undo the legacy set-up. Only put Ross-Tech's DLL back
+        # over OUR stand-in -- after a VCDS update the DLL in place is already
+        # a fresh Ross-Tech one and the kept copy is the stale one.
+        if [[ -f "$dll.rosstech" ]]; then
+            if [[ ! -f "$ours" ]] || cmp -s "$ours" "$dll"; then
+                mv -f "$dll.rosstech" "$dll" || true
+            else
+                rm -f "$dll.rosstech"
+            fi
+        fi
+        if [[ -f "$VCDS_DIR/VCDS.EXE" ]] && cmp -s "$VCDS_DIR/VCDS-64.exe" "$VCDS_DIR/VCDS.EXE"; then
+            rm -f "$VCDS_DIR/VCDS.EXE"
+        fi
+    fi
+    print -ru2 -- "interface mode: $( (( LEGACY )) && print legacy || print standard) ($VCDS_EXE)"
+}
+
 # Single instance vs stale session. prefix_session_pids finds every DiagBridge
 # wine process on this prefix, across builds (wine rewrites argv, so pgrep on
 # the command line is NOT reliable). Two cases:
@@ -367,7 +447,7 @@ use_arm_graph_tools() {
 #    hand -- and an orphaned service could peg a core unseen.
 session_pids=$(prefix_session_pids)
 if [[ -n "${session_pids:-}" ]]; then
-    if ps -o command= -p ${=session_pids} 2>/dev/null | grep -q "VCDS-ARM\.exe"; then
+    if ps -o command= -p ${=session_pids} 2>/dev/null | grep -qE "VCDS-ARM\.exe|VCDS\.EXE"; then
         osascript -e 'tell application "System Events" to set frontmost of (first process whose name contains "VCDS") to true' 2>/dev/null || true
         exit 0
     fi
@@ -485,6 +565,7 @@ fi
 
 map_output_dirs
 use_arm_graph_tools
+apply_interface_mode
 
 # Run VCDS. The chain from app to interface to car can glitch (interference,
 # dropped packets), and VCDS may hang or crash then -- it does on bare-metal
@@ -497,7 +578,19 @@ while :; do
     cd "$VCDS_DIR"   # VCDS requires cwd = its dir (CODES.DAT)
     marks_before=$(crash_count)
     rc=0
-    "$WINELOADER_BIN" VCDS-ARM.exe || rc=$?
+    # Legacy mode: the USB helper lives exactly as long as VCDS does. If the
+    # port is already served (someone runs the stand-alone bridge's
+    # LaunchAgent) ours exits at once and that one is used -- same protocol.
+    if (( LEGACY )); then
+        pkill -f '/Contents/Resources/legacy/hexcand' 2>/dev/null || true   # stale one from a killed launcher
+        "$RES/legacy/hexcand" 2>>"$LOGS/hexcand.log" &
+        hexcand_pid=$!
+    fi
+    "$WINELOADER_BIN" "$VCDS_EXE" || rc=$?
+    if [[ -n "$hexcand_pid" ]]; then
+        kill $hexcand_pid 2>/dev/null || true
+        hexcand_pid=""
+    fi
 
     # Self-update hand-off: VCDS downloads Ross-Tech's installer to
     # vcupg.exe in its own dir, launches it and quits. Tearing the session
@@ -554,6 +647,7 @@ while :; do
                 [[ -d "$stray_beta" && "$stray_beta" -nt "$LOCKFILE" ]] && rm -rf "$stray_beta"
                 map_output_dirs
                 use_arm_graph_tools
+                apply_interface_mode
                 updated=1
             fi
         fi
