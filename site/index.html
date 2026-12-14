@@ -56,6 +56,7 @@
   .req { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 14px; padding: 24px 26px; }
   .req ul { margin: 10px 0 0 20px; }
   .req li { margin: 6px 0; }
+  .req .beta { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--warn-line); }
 
   details { border-bottom: 1px solid var(--line); padding: 14px 0; }
   details summary { cursor: pointer; font-weight: 600; list-style: none; }
@@ -107,8 +108,12 @@
         <li><strong>Apple Silicon</strong> Mac (M1 or later) running <strong>macOS 27</strong> or newer</li>
         <li>Your own <strong>genuine VCDS licence and installer</strong> (25.x or later) from <a href="https://www.ross-tech.com">ross-tech.com</a></li>
         <li>A current interface: <strong>HEX-NET</strong> (USB + WiFi) or <strong>HEX-V2</strong> (USB)</li>
-        <li>Older FTDI-based interfaces (HEX-USB+CAN, KII-USB, Micro-CAN, serial cables) are <strong>not supported</strong> — though there is a <a href="https://github.com/citi94/diagbridge/issues/7">community-made bridge for the HEX-USB+CAN</a> (not part of DiagBridge, untested by me)</li>
+        <li>Other older interfaces (KII-USB, Micro-CAN, serial cables) and third-party cables are <strong>not supported</strong></li>
       </ul>
+      <p class="beta"><strong>Got a genuine HEX-USB+CAN?</strong> Try the
+      <a href="https://github.com/citi94/diagbridge/releases/tag/v0.2.8-beta1">0.2.8 beta</a> —
+      it adds an experimental legacy interface mode. Tested by users, not by me:
+      please <a href="https://github.com/citi94/diagbridge/issues/7">report how it goes</a>.</p>
     </div>
   </section>
 
